@@ -1,9 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - 2026-XX-XX
 
 ### Added
 
+- `langevin_baoab_half_step` and `langevin_baoab_half_step_out` take an optional,
+  read-only `step_offset` (`wp.array(dtype=wp.int32)`). The kernels draw their
+  noise from `random_seed + step_offset[0]`, read when they run, so a CUDA graph
+  that captured the half step draws fresh noise on every replay once the caller
+  advances the counter (for example `step_offset.add_(1)` on the torch tensor
+  behind it). `random_seed` stays the `uint64` launch argument. `None` or an
+  empty array is offset 0; existing callers see no change.
 - Multipole PME and Ewald accept an optional `total_charge` for the
   uniform-background correction, so a caller holding part of a system can pass
   the globally reduced charge. The batched PME and Ewald entry points also take
@@ -29,6 +36,25 @@
 - FIRE2 timestep adaptation and displacement clamping now update shared
   per-system state after all atom threads finish reading it. This fixes two
   data races that could give atoms in the same system inconsistent displacements.
+- Multipole Ewald and PME real-space kernels evaluated `erfc` with the
+  float32-grade approximation for float64 inputs, so float64 multipole
+  real-space energies and gradients were accurate to only about 1e-7. They now
+  use the native float64 `erfc`, as the monopole Ewald kernels do.
+- JAX `ewald_real_space` evaluated float32 CPU inputs in a float32 core, so
+  its CPU float32 results differed from the PyTorch and Warp results by about
+  3e-8 per atom. The JAX real-space cores now use the same device gate as the
+  PyTorch and Warp launchers: float32 runs in float32 only on CUDA.
+- `remove_com_motion`, `remove_com_motion_out`, `initialize_velocities`, and
+  `initialize_velocities_out` in `batch_idx` mode computed the center-of-mass
+  velocity of the first system only when `num_systems` was not given. The other
+  systems subtracted whatever the `com_velocities` scratch array held, which
+  gave wrong and sometimes non-finite velocities. The center-of-mass launch now
+  covers every system in `com_velocities`.
+- The `torch-cu12` extra allowed PyTorch 2.15, which PyTorch publishes only
+  for CUDA 13. pip chose PyTorch 2.15 from PyPI even with the CUDA 12.6 PyTorch
+  index on the command line, and that build cannot start CUDA on a CUDA 12
+  driver. The extra now requires `torch<2.15.0`. The installation guide shows
+  the pip and `uv pip` commands that select the CUDA 12.6 index.
 - Multipole PME used the transposed inverse cell for the k-grid, which gave
   wrong energies, forces and stress for triclinic cells.
 - Multipole PME position and cell gradients at `l >= 1` were silently wrong
