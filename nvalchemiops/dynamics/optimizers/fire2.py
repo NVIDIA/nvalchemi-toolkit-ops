@@ -20,8 +20,9 @@ FIRE2 Optimizer Kernels
 GPU-accelerated Warp kernels for the FIRE2 (Fast Inertial Relaxation
 Engine v2) geometry optimizer.
 
-A FIRE2 step with internal reductions uses five kernel launches: three for
-the atom-level work and two for updating the shared per-system state.
+To avoid data races on shared per-system state, FIRE2 writes the adapted
+state after velocity mixing finishes. It writes the clamped timestep only
+after all positions have been updated using the adapted timestep.
 
 The public :func:`fire2_update` helper exposes only the reduction, adaptive
 parameter update, and velocity-mixing phase for callers that need a custom
@@ -1139,6 +1140,7 @@ def fire2_apply_step(
         inputs=[positions, velocities, dt, batch_idx, max_norm, vf, maxstep],
         device=device,
     )
+    # All position updates must read the adapted timestep before it is scaled.
     wp.launch(
         _fire2_write_clamped_dt_overloads[dt.dtype],
         dim=N,
@@ -1322,6 +1324,7 @@ def fire2_update(
         ],
         device=device,
     )
+    # All mixing threads must read the old state before it is overwritten.
     wp.launch(
         _fire2_write_adapted_state_overloads[dt.dtype],
         dim=N,
