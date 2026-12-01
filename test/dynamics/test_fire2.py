@@ -1393,9 +1393,9 @@ class TestFire2TorchCoord:
     )
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     @pytest.mark.parametrize(
-        "options, expected_displacement, expected_dt, expected_alpha",
+        "options, sideways_velocity, expected_dt, expected_alpha",
         [
-            ({"maxstep": 1 / 1024}, 1 / 1024, 1 / 128, 0.25),
+            ({"maxstep": 1 / 1024}, 0.0, 1 / 128, 0.25),
             (
                 {"delaystep": 0, "dtgrow": 2.0, "tmax": 1.0, "maxstep": 1.0},
                 1 / 32,
@@ -1411,19 +1411,21 @@ class TestFire2TorchCoord:
         n_atoms,
         dtype,
         options,
-        expected_displacement,
+        sideways_velocity,
         expected_dt,
         expected_alpha,
     ):
-        """Adapt and clamp the timestep once for the entire system."""
-        # The large CUDA case spans enough blocks to expose the race. Use a
-        # power-of-two timestep so float32 reductions of unit forces are exact.
+        """Use the same adapted parameters and clamp for every atom."""
+        # The large CUDA case spans enough blocks to expose the race. Use
+        # powers of two so the float32 reductions for these inputs are exact.
+        initial_dt = 1 / 8
         positions = torch.zeros((n_atoms, 3), device=device, dtype=dtype)
         velocities = torch.zeros_like(positions)
+        velocities[:, 1] = sideways_velocity
         forces = torch.zeros_like(positions)
         forces[:, 0] = 1.0
         batch_idx = torch.zeros(n_atoms, dtype=torch.int32, device=device)
-        dt = torch.full((1,), 0.125, device=device, dtype=dtype)
+        dt = torch.full((1,), initial_dt, device=device, dtype=dtype)
         alpha = torch.full_like(dt, 0.25)
         nsteps_inc = torch.zeros(1, dtype=torch.int32, device=device)
 
@@ -1431,9 +1433,15 @@ class TestFire2TorchCoord:
             positions, velocities, forces, batch_idx, alpha, dt, nsteps_inc, **options
         )
 
-        torch.testing.assert_close(
-            positions, forces * expected_displacement, atol=1e-7, rtol=1e-5
+        # Expected displacement uses the adapted alpha and includes any clamp.
+        unmixed_fraction = 1 - expected_alpha
+        half_step_speed = math.hypot(initial_dt, sideways_velocity)
+        expected_positions = torch.zeros_like(positions)
+        expected_positions[:, 0] = expected_dt * (
+            unmixed_fraction * initial_dt + expected_alpha * half_step_speed
         )
+        expected_positions[:, 1] = expected_dt * unmixed_fraction * sideways_velocity
+        torch.testing.assert_close(positions, expected_positions, atol=1e-7, rtol=1e-5)
         torch.testing.assert_close(dt, torch.full_like(dt, expected_dt))
         torch.testing.assert_close(alpha, torch.full_like(alpha, expected_alpha))
         torch.testing.assert_close(nsteps_inc, torch.ones_like(nsteps_inc))
