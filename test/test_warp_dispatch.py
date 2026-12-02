@@ -38,7 +38,8 @@ from nvalchemiops.warp_dispatch import (
     validate_out_array,
 )
 
-DEVICE = "cuda:0"
+CUDA_AVAILABLE = wp.is_cuda_available()
+DEVICE = "cuda:0" if CUDA_AVAILABLE else "cpu"
 
 
 # ==============================================================================
@@ -347,6 +348,8 @@ class TestValidateOutArray:
         with pytest.raises(ValueError, match="test_out dtype mismatch"):
             validate_out_array(out, ref, "test_out")
 
+    @pytest.mark.gpu
+    @pytest.mark.skipif(not CUDA_AVAILABLE, reason="CUDA device required")
     def test_device_mismatch(self):
         ref = wp.zeros(10, dtype=wp.vec3f, device=DEVICE)
         out = wp.zeros(10, dtype=wp.vec3f, device="cpu")
