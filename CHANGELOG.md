@@ -33,6 +33,9 @@
 
 ### Fixed
 
+- FIRE2 timestep adaptation and displacement clamping now update shared
+  per-system state after all atom threads finish reading it. This fixes two
+  data races that could give atoms in the same system inconsistent displacements.
 - Multipole Ewald and PME real-space kernels evaluated `erfc` with the
   float32-grade approximation for float64 inputs, so float64 multipole
   real-space energies and gradients were accurate to only about 1e-7. They now
