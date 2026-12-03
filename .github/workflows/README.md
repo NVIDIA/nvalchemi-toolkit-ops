@@ -65,7 +65,7 @@ workflow only consumes what it publishes.
 | `schedule` (nightly) | `cache-warm.yml`, `test-full` and `test-cuda12` (Python 3.11–3.15) |
 | `pull_request_target: closed` | `cleanup-pr-caches.yml` |
 | label `ciflow:all` on a PR | `test-full` on CUDA 13 and `test-cuda12` on Python 3.15 instead of the fast tier |
-| label `ciflow:skip` on a PR | no GPU tests |
+| label `ciflow:skip` on a PR | no GPU tests unless `ciflow:all` is also present |
 
 ## Test tiers
 
