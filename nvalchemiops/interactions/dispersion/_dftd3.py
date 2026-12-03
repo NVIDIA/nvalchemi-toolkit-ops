@@ -422,10 +422,14 @@ def _c6ab_interpolate(
     :func:`_direct_forces_and_dE_dCN_kernel` : Calls this function for C6
     coefficient interpolation (neighbor list)
     """
+    # Warp 1.19 unrolls both inner loops when written as range(5), causing
+    # register spills. With range(wp.int32(5)), Warp emits loops that visit
+    # the same indices (0 through 4) in the same order.
+
     # log-sum-exp trick to avoid numerical instability
     max_exp = wp.float(-1e20)
     for p in range(5):
-        for q in range(5):
+        for q in range(wp.int32(5)):
             c6_val = c6ab_mat[p, q]
             if c6_val == 0.0:  # NOSONAR (S1244) "gpu kernel"
                 continue
@@ -445,7 +449,7 @@ def _c6ab_interpolate(
     z_dj = float(0.0)
 
     for p in range(5):
-        for q in range(5):
+        for q in range(wp.int32(5)):
             c6_val = c6ab_mat[p, q]
             if c6_val == 0.0:  # NOSONAR (S1244) "gpu kernel"
                 continue
