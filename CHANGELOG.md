@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 - 2026-XX-XX
+## 0.6.0 - 2026-12-04
 
 ### Added
 
@@ -33,6 +33,10 @@
 
 ### Fixed
 
+- Torch bindings select Warp streams outside Dynamo traces, avoiding
+  unraisable stream cleanup errors when a compiled call falls back to eager mode.
+- Fixed a DFT-D3 force-kernel slowdown with Warp 1.19 by preventing automatic
+  unrolling of the inner coefficient interpolation loops.
 - FIRE2 timestep adaptation and displacement clamping now update shared
   per-system state after all atom threads finish reading it. This fixes two
   data races that could give atoms in the same system inconsistent displacements.
