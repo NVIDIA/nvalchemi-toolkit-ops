@@ -81,6 +81,8 @@
 
 ### Changed
 
+- Add Python 3.15 support. JAX extras resolve per Python version and exclude
+  releases affected by GPU performance regressions.
 - The per-(order, lmax) PME multipole kernel modules no longer generate
   Warp adjoint code. Gradients are computed with hand-written backward
   kernels, and skipping the adjoint removes most of the cold

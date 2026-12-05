@@ -92,9 +92,10 @@ The benchmark modules share a single entry point,
 directory for each reportable run, then promote a complete, reviewed CSV set
 into the documentation only after validation.
 
-JAX is constrained below 0.10.2 because of reported GPU scatter performance
-regressions that affect electrostatics workloads, including Ewald and PME;
-see [JAX issue #38806](https://github.com/jax-ml/jax/issues/38806).
+The JAX extras require `>=0.10.0,!=0.10.2,!=0.11.*,!=0.12.0.*`. The resolver
+selects a compatible release for the Python version. These exclusions avoid
+the GPU scatter-add regression in [JAX issue #38806](https://github.com/jax-ml/jax/issues/38806)
+and the segmented softmax backward regression in [JAX issue #41467](https://github.com/jax-ml/jax/issues/41467).
 
 ::::{dropdown} Commands and controls
 
