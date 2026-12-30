@@ -42,6 +42,7 @@ __all__ = [
     "prepare_batch_idx_ptr",
     "allocate_cell_list",
     "estimate_max_neighbors",
+    "replace_singular_nonperiodic_cells",
     "synthesize_cell_for_batch",
     "synthesize_cell_for_ss",
     "NeighborOverflowError",
@@ -1093,6 +1094,37 @@ def synthesize_cell_for_batch(
         device=positions.device,
     )
     return positions, cell, pbc
+
+
+def replace_singular_nonperiodic_cells(
+    cell: torch.Tensor, pbc: torch.Tensor
+) -> torch.Tensor:
+    """Give non-periodic systems without a usable cell an identity cell.
+
+    The cell of a system without periodic directions does not affect its
+    neighbors, but a cell list needs an invertible cell to bin the atoms. Cells
+    with zero volume are kept if any direction is periodic, so that they are
+    still reported as an error.
+
+    Parameters
+    ----------
+    cell : (num_systems, 3, 3) float
+        Unit cell matrices.
+    pbc : (num_systems, 3) bool
+        Periodic boundary condition flags.
+
+    Returns
+    -------
+    cell : (num_systems, 3, 3) float
+        ``cell`` with an identity matrix for each non-periodic system whose
+        cell has zero volume.
+    """
+    cell = cell.reshape(-1, 3, 3)
+    volume = (torch.cross(cell[:, 0], cell[:, 1], dim=-1) * cell[:, 2]).sum(dim=-1)
+    periodic = pbc.reshape(-1, 3)[: cell.shape[0]].any(dim=-1)
+    replace = (volume == 0) & ~periodic
+    identity = torch.eye(3, dtype=cell.dtype, device=cell.device)
+    return torch.where(replace.reshape(-1, 1, 1), identity, cell)
 
 
 def allocate_cell_list(

@@ -98,6 +98,7 @@ from nvalchemiops.torch.neighbors.neighbor_utils import (
     allocate_cell_list,
     coo_pack_pair_geometry,
     get_neighbor_list_from_neighbor_matrix,
+    replace_singular_nonperiodic_cells,
 )
 from nvalchemiops.torch.types import get_wp_dtype, get_wp_mat_dtype, get_wp_vec_dtype
 
@@ -2258,6 +2259,8 @@ def cell_list(
                 torch.zeros((num_rows,), dtype=torch.int32, device=device),
                 torch.zeros((num_rows, 0, 3), dtype=torch.int32, device=device),
             )
+
+    cell = replace_singular_nonperiodic_cells(cell, pbc)
 
     if max_neighbors is None and (
         neighbor_matrix is None

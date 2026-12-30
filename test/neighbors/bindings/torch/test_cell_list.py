@@ -804,6 +804,23 @@ class TestCellListEdgeCases:
 class TestCellListErrors:
     """Tests for input validation and error conditions."""
 
+    def test_zero_cell_without_pbc(self, device, dtype):
+        """A non-periodic system does not need a usable cell."""
+        generator = torch.Generator().manual_seed(0)
+        positions = 5.0 * torch.rand((10, 3), generator=generator, dtype=dtype) - 20.0
+        positions = positions.to(device)
+        neighbor_list, _, _ = cell_list(
+            positions,
+            3.0,
+            torch.zeros((3, 3), device=device, dtype=dtype),
+            torch.zeros(3, dtype=torch.bool, device=device),
+            return_neighbor_list=True,
+        )
+        close = torch.cdist(positions, positions) < 3.0
+        close.fill_diagonal_(False)
+        assert sorted(neighbor_list.T.tolist()) == close.nonzero().tolist()
+        assert neighbor_list.shape[1] > 0
+
     def test_zero_volume_cell_raises_error(self, device, dtype):
         """Cell with zero volume (degenerate) should raise RuntimeError."""
         positions = torch.rand((4, 3), device=device, dtype=dtype)
