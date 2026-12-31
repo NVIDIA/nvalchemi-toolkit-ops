@@ -2268,7 +2268,9 @@ def batch_cell_list(
                 torch.zeros((num_rows, 0, 3), dtype=torch.int32, device=device),
             )
 
-    cell = replace_singular_nonperiodic_cells(cell, pbc)
+    positions, cell = replace_singular_nonperiodic_cells(
+        positions, cell, pbc, cutoff, batch_idx
+    )
 
     if max_neighbors is None and neighbor_matrix is None:
         max_neighbors = estimate_max_neighbors(cutoff)

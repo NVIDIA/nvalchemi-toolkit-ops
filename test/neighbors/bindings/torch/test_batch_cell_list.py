@@ -30,6 +30,7 @@ from nvalchemiops.torch.neighbors.batch_naive import batch_naive_neighbor_list
 from nvalchemiops.torch.neighbors.neighbor_utils import (
     allocate_cell_list,
     get_neighbor_list_from_neighbor_matrix,
+    replace_singular_nonperiodic_cells,
 )
 
 from ...test_utils import (
@@ -737,6 +738,28 @@ class TestBatchEdgeCases:
         molecule_pairs = [pair for pair in result if pair[0] >= 12]
         assert len(molecule_pairs) == int((distances < cutoff).sum()) - 10
         assert len(molecule_pairs) > 0
+
+    def test_zero_cell_is_replaced_by_bounding_box(self, device, dtype):
+        """The new cell covers the system, so that its atoms fill several cells."""
+        crystal_cell = 5.0 * torch.eye(3, dtype=dtype, device=device)
+        molecule = torch.tensor(
+            [[-30.0, 2.0, 7.0], [10.0, 22.0, 8.0]], dtype=dtype, device=device
+        )
+        crystal = torch.rand((3, 3), dtype=dtype, device=device)
+        # The third system has no atoms
+        positions, cells = replace_singular_nonperiodic_cells(
+            torch.cat([crystal, molecule]),
+            torch.stack([crystal_cell, 0 * crystal_cell, 0 * crystal_cell]),
+            torch.tensor([[True] * 3, [False] * 3, [False] * 3], device=device),
+            4.0,
+            torch.tensor([0, 0, 0, 1, 1], dtype=torch.int32, device=device),
+        )
+        assert torch.equal(positions[:3], crystal)
+        assert torch.equal(cells[0], crystal_cell)
+        assert torch.equal(positions[3:], molecule - molecule.amin(dim=0))
+        lengths = torch.tensor([40.4, 20.4, 1.4], dtype=dtype, device=device)
+        torch.testing.assert_close(cells[1], torch.diag(lengths))
+        assert torch.equal(cells[2], torch.eye(3, dtype=dtype, device=device))
 
     @pytest.mark.parametrize("periodic_axis", [0, 1, 2])
     def test_zero_cell_of_partly_periodic_system_raises_error(
