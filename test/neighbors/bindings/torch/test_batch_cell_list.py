@@ -26,9 +26,11 @@ from nvalchemiops.torch.neighbors.batch_cell_list import (
     batch_query_cell_list,
     estimate_batch_cell_list_sizes,
 )
+from nvalchemiops.torch.neighbors.batch_naive import batch_naive_neighbor_list
 from nvalchemiops.torch.neighbors.neighbor_utils import (
     allocate_cell_list,
     get_neighbor_list_from_neighbor_matrix,
+    replace_singular_nonperiodic_cells,
 )
 
 from ...test_utils import (
@@ -685,6 +687,95 @@ class TestBatchEdgeCases:
         assert neighbor_search_radius.shape == (1, 3)
         assert neighbor_search_radius.dtype == torch.int32
         assert neighbor_search_radius.device == torch.device(device)
+
+    @pytest.mark.parametrize("strategy", ["atom_centric", "pair_centric"])
+    def test_zero_cell_of_nonperiodic_system(self, device, dtype, strategy):
+        """A non-periodic system in the batch does not need a usable cell."""
+        if strategy == "pair_centric" and device == "cpu":
+            pytest.skip("pair_centric is not supported on CPU")
+        generator = torch.Generator().manual_seed(0)
+        crystal_cell = torch.tensor(
+            [[5.0, 0.0, 0.0], [1.5, 4.5, 0.0], [1.0, 1.2, 5.5]], dtype=dtype
+        )
+        crystal = torch.rand((12, 3), generator=generator, dtype=dtype) @ crystal_cell
+        molecule = 5.0 * torch.rand((10, 3), generator=generator, dtype=dtype) - 20.0
+        positions = torch.cat([crystal, molecule]).to(device)
+        batch_idx = torch.tensor([0] * 12 + [1] * 10, dtype=torch.int32, device=device)
+        cells = torch.stack([crystal_cell, torch.zeros_like(crystal_cell)]).to(device)
+        pbc = torch.tensor([[True] * 3, [False] * 3], device=device)
+        cutoff = 4.0
+
+        def pairs(result):
+            neighbor_list, _, shifts = result
+            return sorted(torch.cat([neighbor_list.T, shifts], dim=1).tolist())
+
+        result = pairs(
+            batch_cell_list(
+                positions,
+                cutoff,
+                cells,
+                pbc,
+                batch_idx,
+                max_neighbors=256,
+                return_neighbor_list=True,
+                strategy=strategy,
+            )
+        )
+        expected = pairs(
+            batch_naive_neighbor_list(
+                positions,
+                cutoff,
+                batch_idx=batch_idx,
+                pbc=pbc,
+                cell=cells,
+                max_neighbors=256,
+                return_neighbor_list=True,
+            )
+        )
+        assert result == expected
+
+        distances = torch.cdist(positions[12:], positions[12:])
+        molecule_pairs = [pair for pair in result if pair[0] >= 12]
+        assert len(molecule_pairs) == int((distances < cutoff).sum()) - 10
+        assert len(molecule_pairs) > 0
+
+    def test_zero_cell_is_replaced_by_bounding_box(self, device, dtype):
+        """The new cell covers the system, so that its atoms fill several cells."""
+        crystal_cell = 5.0 * torch.eye(3, dtype=dtype, device=device)
+        molecule = torch.tensor(
+            [[-30.0, 2.0, 7.0], [10.0, 22.0, 8.0]], dtype=dtype, device=device
+        )
+        crystal = torch.rand((3, 3), dtype=dtype, device=device)
+        # The third system has no atoms
+        positions, cells = replace_singular_nonperiodic_cells(
+            torch.cat([crystal, molecule]),
+            torch.stack([crystal_cell, 0 * crystal_cell, 0 * crystal_cell]),
+            torch.tensor([[True] * 3, [False] * 3, [False] * 3], device=device),
+            4.0,
+            torch.tensor([0, 0, 0, 1, 1], dtype=torch.int32, device=device),
+        )
+        assert torch.equal(positions[:3], crystal)
+        assert torch.equal(cells[0], crystal_cell)
+        assert torch.equal(positions[3:], molecule - molecule.amin(dim=0))
+        lengths = torch.tensor([40.4, 20.4, 1.4], dtype=dtype, device=device)
+        torch.testing.assert_close(cells[1], torch.diag(lengths))
+        assert torch.equal(cells[2], torch.eye(3, dtype=dtype, device=device))
+
+    @pytest.mark.parametrize("periodic_axis", [0, 1, 2])
+    def test_zero_cell_of_partly_periodic_system_raises_error(
+        self, device, dtype, periodic_axis
+    ):
+        """One periodic direction is enough to need a usable cell."""
+        pbc = torch.zeros((1, 3), dtype=torch.bool, device=device)
+        pbc[0, periodic_axis] = True
+        with pytest.raises(RuntimeError, match="Cells with volume == 0"):
+            batch_cell_list(
+                torch.rand((4, 3), device=device, dtype=dtype),
+                3.0,
+                torch.zeros((1, 3, 3), device=device, dtype=dtype),
+                pbc,
+                torch.zeros(4, dtype=torch.int32, device=device),
+            )
 
     def test_zero_volume_raises_error(self, device, dtype):
         """Check that degenerate cells (det == 0) raise an error."""

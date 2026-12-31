@@ -42,6 +42,7 @@ __all__ = [
     "prepare_batch_idx_ptr",
     "allocate_cell_list",
     "estimate_max_neighbors",
+    "replace_singular_nonperiodic_cells",
     "synthesize_cell_for_batch",
     "synthesize_cell_for_ss",
     "NeighborOverflowError",
@@ -1093,6 +1094,65 @@ def synthesize_cell_for_batch(
         device=positions.device,
     )
     return positions, cell, pbc
+
+
+def replace_singular_nonperiodic_cells(
+    positions: torch.Tensor,
+    cell: torch.Tensor,
+    pbc: torch.Tensor,
+    cutoff: float,
+    batch_idx: torch.Tensor | None = None,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Give non-periodic systems without a usable cell a bounding-box cell.
+
+    The cell of a system without periodic directions does not affect its
+    neighbors, but a cell list needs an invertible cell to bin the atoms. The
+    replacement is the one that :func:`synthesize_cell_for_batch` provides when
+    no cell is given. Cells with zero volume are kept if any direction is
+    periodic, so that they are still reported as an error.
+
+    Parameters
+    ----------
+    positions : (total_atoms, 3) float
+        Concatenated atomic coordinates of at least one atom.
+    cell : (num_systems, 3, 3) float
+        Unit cell matrices.
+    pbc : (num_systems, 3) bool
+        Periodic boundary condition flags.
+    cutoff : float
+        Neighbor cutoff.
+    batch_idx : (total_atoms,) int32, optional
+        System index per atom. All atoms belong to one system if omitted.
+
+    Returns
+    -------
+    positions : (total_atoms, 3) float
+        ``positions``, shifted to the origin for the systems with a new cell.
+    cell : (num_systems, 3, 3) float
+        ``cell`` with a bounding-box cell for each non-periodic system whose
+        cell has zero volume.
+    """
+    cell = cell.reshape(-1, 3, 3)
+    num_systems = cell.shape[0]
+    if batch_idx is None:
+        batch_idx = torch.zeros(
+            positions.shape[0], dtype=torch.int32, device=positions.device
+        )
+    volume = (torch.cross(cell[:, 0], cell[:, 1], dim=-1) * cell[:, 2]).sum(dim=-1)
+    periodic = pbc.reshape(-1, 3)[:num_systems].any(dim=-1)
+    replace = (volume == 0) & ~periodic
+    # Only the length of ``batch_ptr`` is used.
+    batch_ptr = torch.zeros(num_systems + 1, dtype=torch.int32, device=cell.device)
+    shifted, box, _ = synthesize_cell_for_batch(positions, batch_idx, batch_ptr, cutoff)
+    # A system without atoms has no bounding box.
+    empty = ~torch.isfinite(box).all(dim=-1).all(dim=-1)
+    identity = torch.eye(3, dtype=cell.dtype, device=cell.device)
+    box = torch.where(empty.reshape(-1, 1, 1), identity, box.to(cell.dtype))
+    replace_atom = torch.index_select(replace, 0, batch_idx)
+    return (
+        torch.where(replace_atom.unsqueeze(-1), shifted, positions),
+        torch.where(replace.reshape(-1, 1, 1), box, cell),
+    )
 
 
 def allocate_cell_list(

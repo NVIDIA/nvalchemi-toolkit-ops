@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Torch `cell_list` and `batch_cell_list` no longer reject a zero-volume cell of
+  a system without periodic directions, so a batch can mix a crystal with a
+  molecule that has an all-zero cell. A zero-volume cell with any periodic
+  direction still raises an error.
+
 ## 0.6.0 - 2026-12-04
 
 ### Added
